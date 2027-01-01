@@ -14,5 +14,16 @@ def test_overlap_rejected():
         parse("[0-10] A: x | v\n[5-15] B: y | v"); assert False
     except ValueError: pass
 
+
+def test_advanced():
+    s = parse("[0-12] | 黑暗柜壁\n[12-25 @14-19] A: 台词 | 画面\n[38-50] B: 看影子 | 门外\n  @44-48 C: 她也没有影子\n  @叠字 手机短信: 两个都别信")
+    assert len(s) == 3 and s[0]["text"] == ""
+    ass = to_ass(s)
+    assert "0:00:14.00,0:00:19.00" in ass and "0:00:44.00,0:00:48.00" in ass
+    assert "两个都别信" not in ass
+    prompts = to_prompts(s)
+    assert "无台词" in prompts and "后期叠字(手机短信,生成留空):「两个都别信」" in prompts
+    assert s[2]["overlays"][0]["text"] == "两个都别信"
+
 if __name__ == "__main__":
-    test_parse_and_outputs(); test_overlap_rejected(); print("ok")
+    test_parse_and_outputs(); test_overlap_rejected(); test_advanced(); print("ok")
