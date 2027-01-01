@@ -1,0 +1,16 @@
+[Script Info]
+Title: DramaClipKit
+ScriptType: v4.00+
+PlayResX: 720
+PlayResY: 1280
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, Outline, Shadow, Alignment, MarginL, MarginR, MarginV
+Style: Default,Microsoft YaHei,42,&H00FFFFFF,&H00000000,&H64000000,1,3,1,2,40,40,90
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:10.00,Default,林小满,0,0,0,,她不是三天后的你。
+Dialogue: 0,0:00:10.00,0:00:25.00,Default,林小满,0,0,0,,衣柜里只能留一个人。
+Dialogue: 0,0:00:25.00,0:00:40.00,Default,湿发女人,0,0,0,,选我,我能带你活下去。
+Dialogue: 0,0:00:40.00,0:01:00.00,Default,第三个我,0,0,0,,谢谢你,这一次轮到我出去了。
