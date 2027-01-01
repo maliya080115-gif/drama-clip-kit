@@ -4,24 +4,60 @@
 Zero dependencies, Python 3.9+.
 Input format (one scene per line):
     [0-10] 林小满: 台词 | 画面描述
+    [12-25 @14-19] 林小满: 台词 | 画面描述   # subtitle only 14-19s
+    [38-50] 湿发女人: 看影子！ | 柜门外喊话
+      第三个我: 她也没有影子                 # extra speaker, same clip
+      @叠字 手机短信: 两个都别信              # post overlay, not a subtitle
+    [50-60] | 无台词镜头，只写画面
 Lines starting with # are comments. Speaker and visual are optional.
+Indented sub-lines add speakers/overlays to the clip above; a sub-line
+may start with @start-end for its own subtitle timing.
 """
 import argparse, json, re, sys
 from pathlib import Path
 
-LINE = re.compile(r"^\[(?P<s>[\d.]+)-(?P<e>[\d.]+)\]\s*(?:(?P<who>[^:|]+):)?\s*(?P<text>[^|]*?)\s*(?:\|\s*(?P<visual>.*))?$")
+LINE = re.compile(r"^\[(?P<s>[\d.]+)-(?P<e>[\d.]+)(?:\s*@(?P<ss>[\d.]+)-(?P<se>[\d.]+))?\]\s*(?:(?P<who>[^:|]+):)?\s*(?P<text>[^|]*?)\s*(?:\|\s*(?P<visual>.*))?$")
+SUB = re.compile(r"^\s+(?:@(?P<ss>[\d.]+)-(?P<se>[\d.]+)\s+)?(?P<overlay>@叠字\s*)?(?:(?P<who>[^:]+):)?\s*(?P<text>.*)$")
+EMPTY_TEXT = {"", "（无台词）", "(无台词)", "无台词"}
+
+def _timing(scene, ss, se, n):
+    start = float(ss) if ss else scene["start"]
+    end = float(se) if se else scene["end"]
+    if end <= start: raise ValueError(f"line {n}: subtitle end must be after start")
+    if start < scene["start"] or end > scene["end"]:
+        raise ValueError(f"line {n}: subtitle timing outside clip {scene['start']:g}-{scene['end']:g}")
+    return start, end
 
 def parse(text):
     scenes=[]
     for n,raw in enumerate(text.splitlines(),1):
+        if not raw.strip() or raw.strip().startswith("#"): continue
+        if raw[:1] in " \t":
+            if not scenes: raise ValueError(f"line {n}: sub-line before any clip")
+            m=SUB.match(raw)
+            if not m: raise ValueError(f"line {n}: bad sub-line: {raw.strip()}")
+            sc=scenes[-1]
+            start,end=_timing(sc,m["ss"],m["se"],n)
+            who=(m["who"] or "").strip(); txt=m["text"].strip()
+            if txt in EMPTY_TEXT: continue
+            if m["overlay"]:
+                sc["overlays"].append({"label":who,"text":txt,"start":start,"end":end})
+            else:
+                sc["subtitles"].append({"speaker":who,"text":txt,"start":start,"end":end})
+            continue
         raw=raw.strip()
-        if not raw or raw.startswith("#"): continue
         m=LINE.match(raw)
         if not m: raise ValueError(f"line {n}: bad format: {raw}")
         s,e=float(m["s"]),float(m["e"])
         if e<=s: raise ValueError(f"line {n}: end must be after start")
-        scenes.append({"start":s,"end":e,"speaker":(m["who"] or "").strip(),
-                       "text":m["text"].strip(),"visual":(m["visual"] or "").strip()})
+        who=(m["who"] or "").strip(); txt=m["text"].strip()
+        if txt in EMPTY_TEXT: who,txt="",""
+        sc={"start":s,"end":e,"speaker":who,"text":txt,
+            "visual":(m["visual"] or "").strip(),"subtitles":[],"overlays":[]}
+        if txt:
+            start,end=_timing(sc,m["ss"],m["se"],n)
+            sc["subtitles"].append({"speaker":who,"text":txt,"start":start,"end":end})
+        scenes.append(sc)
     scenes.sort(key=lambda x:x["start"])
     for a,b in zip(scenes,scenes[1:]):
         if b["start"]<a["end"]: raise ValueError(f"overlap: {a['end']} > {b['start']}")
@@ -47,15 +83,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     rows=[]
     for sc in scenes:
-        if not sc["text"]: continue
-        rows.append(f"Dialogue: 0,{ts(sc['start'])},{ts(sc['end'])},Default,{sc['speaker']},0,0,0,,{sc['text']}")
+        subs=sc.get("subtitles") or ([{"speaker":sc["speaker"],"text":sc["text"],
+            "start":sc["start"],"end":sc["end"]}] if sc["text"] else [])
+        for sub in subs:
+            rows.append(f"Dialogue: 0,{ts(sub['start'])},{ts(sub['end'])},Default,{sub['speaker']},0,0,0,,{sub['text']}")
     return head+"\n".join(rows)+"\n"
 
 def to_prompts(scenes,style="竖屏9:16,720x1280,真人电影质感,无字幕无水印无可读文字"):
     out=[]
     for i,sc in enumerate(scenes,1):
         dur=sc["end"]-sc["start"]
-        line=f"台词({sc['speaker']}):「{sc['text']}」" if sc["text"] else "无台词"
+        subs=sc.get("subtitles") or ([{"speaker":sc["speaker"],"text":sc["text"]}] if sc["text"] else [])
+        line=" ".join(f"台词({x['speaker']}):「{x['text']}」" for x in subs) or "无台词"
+        for ov in sc.get("overlays",[]):
+            line+=f" 后期叠字({ov['label']},生成留空):「{ov['text']}」"
         out.append(f"## Clip {i} ({dur:g}s, {sc['start']:g}-{sc['end']:g}s)\n{style}。{sc['visual']} {line}\n")
     return "\n".join(out)
 
