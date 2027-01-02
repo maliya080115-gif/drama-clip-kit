@@ -63,6 +63,22 @@ def parse(text):
         if b["start"]<a["end"]: raise ValueError(f"overlap: {a['end']} > {b['start']}")
     return scenes
 
+def _ass_text(text):
+    return text.replace("\\","\\\\").replace("{","\\{").replace("}","\\}").replace("\n","\\N")
+
+def _ass_name(name):
+    return name.replace(",","，").replace("\n"," ").strip()
+
+def warnings(scenes,max_clip=15):
+    out=[]
+    for i,sc in enumerate(scenes,1):
+        dur=sc["end"]-sc["start"]
+        if dur>max_clip:
+            out.append(f"clip {i} is {dur:g}s (>{max_clip:g}s), consider splitting")
+        if i>1 and sc["start"]>scenes[i-2]["end"]:
+            out.append(f"gap {scenes[i-2]['end']:g}-{sc['start']:g}s before clip {i}")
+    return out
+
 def ts(sec):
     h=int(sec//3600); m=int(sec%3600//60); s=sec%60
     return f"{h}:{m:02d}:{s:05.2f}"
@@ -86,7 +102,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         subs=sc.get("subtitles") or ([{"speaker":sc["speaker"],"text":sc["text"],
             "start":sc["start"],"end":sc["end"]}] if sc["text"] else [])
         for sub in subs:
-            rows.append(f"Dialogue: 0,{ts(sub['start'])},{ts(sub['end'])},Default,{sub['speaker']},0,0,0,,{sub['text']}")
+            rows.append(f"Dialogue: 0,{ts(sub['start'])},{ts(sub['end'])},Default,{_ass_name(sub['speaker'])},0,0,0,,{_ass_text(sub['text'])}")
     return head+"\n".join(rows)+"\n"
 
 def to_prompts(scenes,style="竖屏9:16,720x1280,真人电影质感,无字幕无水印无可读文字"):
@@ -104,8 +120,11 @@ def main(argv=None):
     p=argparse.ArgumentParser(description="Short-drama script -> clip prompts + ASS subtitles")
     p.add_argument("script"); p.add_argument("-o","--out",default="out")
     p.add_argument("--style",default="竖屏9:16,720x1280,真人电影质感,无字幕无水印无可读文字")
+    p.add_argument("--max-clip",type=float,default=15,help="warn if a clip is longer than this many seconds (default 15)")
     a=p.parse_args(argv)
     scenes=parse(Path(a.script).read_text(encoding="utf-8"))
+    for w in warnings(scenes,a.max_clip):
+        print(f"warning: {w}",file=sys.stderr)
     out=Path(a.out); out.mkdir(parents=True,exist_ok=True)
     (out/"subtitles.ass").write_text(to_ass(scenes),encoding="utf-8")
     (out/"prompts.md").write_text(to_prompts(scenes,a.style),encoding="utf-8")
